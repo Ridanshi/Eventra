@@ -117,6 +117,9 @@ const EventRegistration = () => {
   const [submitting, setSubmitting] = useState(false);
   const [registered, setRegistered] = useState(false);
   const isSubmittingRef = useRef(false);
+  // Holds the capacity result from the last checkEventCapacity() call
+  // so proceedWithRegistration() always routes to the correct endpoint.
+  const validatedCapacityRef = useRef(false);
 
   // Conflict detection state
   const [showConflictModal, setShowConflictModal] = useState(false);
@@ -315,8 +318,10 @@ const EventRegistration = () => {
       return;
     }
 
-    // Quick UX hint based on the latest visible event snapshot.
+    // Fetch the current capacity from the server. The result is the single
+    // source of truth for endpoint selection throughout this submission.
     const isFull = await checkEventCapacity(eventId, event);
+    validatedCapacityRef.current = isFull;
     if (isFull) {
       toast.info("This event is full. You will be added to the waitlist.");
     }
@@ -325,11 +330,13 @@ const EventRegistration = () => {
     if (await checkAndHandleConflicts()) return;
 
     // Proceed with registration if no conflicts
-    proceedWithRegistration();
+    proceedWithRegistration(isFull);
   };
 
-  // Proceed with registration after conflict check or user confirmation
-  const proceedWithRegistration = async () => {
+  // Proceed with registration after conflict check or user confirmation.
+  // isCapacityFull is the value from the most recent checkEventCapacity()
+  // call so endpoint selection never diverges from validated state.
+  const proceedWithRegistration = async (isCapacityFull = false) => {
     if (!isAuthenticated() || !user?.id) {
       toast.error("Please log in to register for events.");
       navigate("/login", {
@@ -346,7 +353,9 @@ const EventRegistration = () => {
     isSubmittingRef.current = true;
     setSubmitting(true);
 
-    const isEventFull = event ? event.attendees >= event.maxAttendees : false;
+    // Use the validated capacity result — never re-read the potentially
+    // stale event snapshot that was loaded at page mount time.
+    const isEventFull = isCapacityFull;
     const endpoint = isEventFull
       ? `/api/events/${eventId}/waitlist`
       : (API_ENDPOINTS.EVENTS?.REGISTER ? API_ENDPOINTS.EVENTS.REGISTER(eventId) : `/api/events/${eventId}/register`);
@@ -436,7 +445,9 @@ const EventRegistration = () => {
   };
 
   const handleConflictProceed = () => {
-    proceedWithRegistration();
+    // Forward the capacity state determined before the conflict modal
+    // opened, keeping endpoint selection consistent with validation.
+    proceedWithRegistration(validatedCapacityRef.current);
   };
 
   const handleSelectAlternative = (alternativeEvent) => {
