@@ -413,8 +413,12 @@ const EventRegistration = () => {
       if (isAlreadyRegistered) {
         setRegistered(true);
         toast.success(isEventFull ? "Successfully joined waitlist!" : "Registration successful!");
-        // ── Save to My Events ──
-        addRegistration(event, formData);
+        // Do not pass the current form values — the server rejected this
+        // submission as a duplicate, so formData is unconfirmed. Storing it
+        // would overwrite the locally-cached registration with values that
+        // may differ from the authoritative server record. An empty object
+        // marks the user as registered without corrupting the stored data.
+        addRegistration(event, {});
         clearSession();
         toast.info(failureMessage);
         return;
