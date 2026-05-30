@@ -8,7 +8,7 @@ import CountdownTimer from "../../components/common/CountdownTimer";
 import { Calendar, MapPin, Clock, Users, Tag, ArrowLeft, WifiOff } from "lucide-react";
 import { Share2, Twitter, Facebook, Linkedin, MessageCircle, Copy, Check } from "lucide-react";
 import { toast } from "react-toastify";
-import { getEventStatus } from "../../utils/eventUtils";
+import { getEventStatus, isEventRegistrationClosed } from "../../utils/eventUtils";
 // Note: eventsMockData.json is NOT statically imported here.
 // It is loaded dynamically (and only in development/fallback mode) so that
 // the mock JSON is not bundled into the production build.
@@ -196,8 +196,10 @@ const EventDetailsPage = () => {
     );
   }
 
-  const isPastEvent =
-    getEventStatus(event) === "past" || getEventStatus(event) === "ended";
+  const eventStatus = getEventStatus(event);
+  const isPastEvent = eventStatus === "past" || eventStatus === "ended";
+  const isCancelledEvent = eventStatus === "cancelled";
+  const isRegistrationBlocked = isEventRegistrationClosed(event);
 
   return (
     <><div className="min-h-screen mt-16 bg-gradient-to-l from-sky-50 via-white to-white dark:from-gray-900 dark:to-black">
@@ -249,11 +251,11 @@ const EventDetailsPage = () => {
                       )}
                   </span>
                   <span
-                    className={`px-3 py-1 rounded-full text-sm font-semibold ${isPastEvent
+                    className={`px-3 py-1 rounded-full text-sm font-semibold ${isRegistrationBlocked
                         ? "bg-gray-600"
                         : "bg-green-600"}`}
                   >
-                    {isPastEvent ? "Past Event" : "Upcoming"}
+                    {isCancelledEvent ? "Cancelled" : isPastEvent ? "Past Event" : "Upcoming"}
                   </span>
                 </div>
                 <h1 id="event-details-title" className="text-balance text-2xl font-bold leading-tight xs:text-3xl sm:text-4xl">
@@ -276,7 +278,7 @@ const EventDetailsPage = () => {
           </section>
 
           <aside className="flex min-w-0 flex-col gap-4 sm:gap-6 lg:col-span-1" aria-label="Event registration and details">
-            {!isPastEvent && <CountdownTimer date={event.date} time={event.time} />}
+            {!isRegistrationBlocked && <CountdownTimer date={event.date} time={event.time} />}
 
             <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800 sm:p-6">
               <h3 className="mb-4 text-lg font-bold text-gray-900 dark:text-white">Event Details</h3>
@@ -304,7 +306,7 @@ const EventDetailsPage = () => {
               </div>
             </div>
 
-            {!isPastEvent && (
+            {!isRegistrationBlocked && (
               <Link to={`/events/${event.id}/register`} className="inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-700 to-slate-900 px-4 py-4 text-sm font-semibold text-white shadow-lg transition-all duration-300 hover:from-indigo-500 hover:via-indigo-600 hover:to-slate-800 hover:shadow-xl">
                 Register Now
               </Link>

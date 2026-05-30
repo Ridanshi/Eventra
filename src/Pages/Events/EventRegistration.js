@@ -19,7 +19,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { useFormValidation } from "../../hooks/useFormValidation";
-import { getEventStatus } from "../../utils/eventUtils";
+import { getEventStatus, isEventRegistrationClosed } from "../../utils/eventUtils";
 import { checkRegistrationConflict, suggestAlternativeEvents } from "../../utils/conflictDetection";
 import { useAuth } from "../../context/AuthContext";
 import { useMyEvents } from "../../context/MyEventsContext";
@@ -471,18 +471,21 @@ const EventRegistration = () => {
   }
 
   const isEventFull = event ? event.attendees >= event.maxAttendees : false;
-  const isPastEvent = getEventStatus(event) === "past" || getEventStatus(event) === "ended";
+  // Delegate to the single-source-of-truth utility so that past, ended,
+  // and now cancelled events are all consistently blocked here.
+  const isRegistrationBlocked = isEventRegistrationClosed(event);
+  const isCancelledEvent = getEventStatus(event) === "cancelled";
 
-  if (isPastEvent) {
+  if (isRegistrationBlocked) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-white dark:bg-gray-900 px-4">
         <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
           Registration Unavailable
         </h2>
         <p className="text-gray-600 dark:text-gray-400 mb-6 text-center max-w-md">
-          {isPastEvent
-            ? "This event has already ended."
-            : "This event is currently full. You can still check back later in case a spot opens up."}
+          {isCancelledEvent
+            ? "This event has been cancelled."
+            : "This event has already ended."}
         </p>
         <Link
           to={isHackathonPath ? `/hackathons/${eventId}` : `/events/${eventId}`}
