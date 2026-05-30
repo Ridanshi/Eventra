@@ -4,14 +4,15 @@ import { useAuth } from '../context/AuthContext';
 import { API_ENDPOINTS } from '../config/api';
 import { logger } from "../utils/logger";
 import { getQueueIndexedDB, setQueue, clearQueue, filterQueueByOwnership } from '../utils/offlineQueue';
-import { isTokenValid } from '../utils/tokenUtils';
+// isTokenValid import removed; authentication is now checked via isAuthenticated()
+// from AuthContext, which handles both token-based and cookie-managed sessions.
 import { fetchWithTimeout } from "../utils/fetchWithTimeout";
 
 const MAX_RETRIES = 3;
 const BASE_BACKOFF_MS = 1_000;
 
 const useOfflineSync = () => {
-  const { token, user } = useAuth();
+  const { token, user, isAuthenticated, loading } = useAuth();
   const isSyncing = useRef(false);
 
   useEffect(() => {
@@ -149,10 +150,18 @@ const useOfflineSync = () => {
         return;
       }
 
-      // Refuse to replay queued actions under an expired or missing token.
-      // The queue was saved under a previous session; firing it now could
-      // attach those actions to whichever user happens to be logged in.
-      if (!token || !isTokenValid(token)) {
+      // Wait for AuthContext to finish its initial session validation before
+      // attempting to sync. During loading, token and user are still null even
+      // for valid cookie-managed sessions, so any check here would be premature.
+      if (loading) {
+        return;
+      }
+
+      // Use the same authentication check as the rest of the application.
+      // isAuthenticated() correctly handles both token-based and cookie-managed
+      // sessions, avoiding the false "session expired" failure that occurred
+      // when useOfflineSync called isTokenValid("cookie-managed") directly.
+      if (!isAuthenticated()) {
         toast.warning(
           "Offline actions are pending but your session has expired. Please log in again to sync them.",
           { autoClose: 6000 }
@@ -196,6 +205,12 @@ const useOfflineSync = () => {
         return;
       }
 
+      // Cookie-managed sessions authenticate via the HttpOnly session cookie
+      // sent automatically by the browser. Do not forward the "cookie-managed"
+      // sentinel string as a Bearer token value; pass null instead so the
+      // Authorization header is omitted and the session cookie is used.
+      const authToken = token === "cookie-managed" ? null : token;
+
       isSyncing.current = true;
 
       try {
@@ -228,7 +243,7 @@ const useOfflineSync = () => {
             let res = await postWithBackoff(
               url,
               item.payload,
-              token,
+              authToken,
               0,
               false,
               conflictController.signal // 🔥 FIX: Pass signal
@@ -241,10 +256,10 @@ const useOfflineSync = () => {
 
               if (resolution.resolution === "local") {
                 // Retry with force flag
-                res = await postWithBackoff(url, item.payload, token, 0, true, conflictController.signal);
+                res = await postWithBackoff(url, item.payload, authToken, 0, true, conflictController.signal);
               } else if (resolution.resolution === "merge") {
                 // Post merged content
-                res = await postWithBackoff(url, resolution.mergedPayload, token, 0, true, conflictController.signal);
+                res = await postWithBackoff(url, resolution.mergedPayload, authToken, 0, true, conflictController.signal);
               } else {
                 // Discard local (treated as handled success so we proceed)
                 res = { status: "success" };
@@ -415,7 +430,7 @@ const useOfflineSync = () => {
         clearTimeout(timeoutId);
       }
     };
-  }, [token, user]);
+  }, [token, user, isAuthenticated, loading]);
 };
 
 export default useOfflineSync;
