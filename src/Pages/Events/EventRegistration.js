@@ -315,16 +315,42 @@ const EventRegistration = () => {
       return;
     }
 
-    // Quick UX hint based on the latest visible event snapshot.
-    const isFull = await checkEventCapacity(eventId, event);
-    if (isFull) {
-      toast.info("This event is full. You will be added to the waitlist.");
+    // Acquire both locks immediately -- before any async work -- so that a
+    // concurrent submission arriving during capacity checks or conflict
+    // detection is blocked by the guards above rather than being allowed to
+    // start a parallel validation flow.
+    isSubmittingRef.current = true;
+    registrationLocks.set(eventId, true);
+
+    // Run pre-submission checks with the lock held.
+    let conflictDetected = false;
+    try {
+      // Fetch current capacity from the server.
+      const isFull = await checkEventCapacity(eventId, event);
+      if (isFull) {
+        toast.info("This event is full. You will be added to the waitlist.");
+      }
+      // Check for scheduling conflicts
+      conflictDetected = await checkAndHandleConflicts();
+    } catch (err) {
+      // Unexpected error in capacity or conflict checks -- release the lock
+      // so the user can retry without being permanently blocked.
+      isSubmittingRef.current = false;
+      registrationLocks.delete(eventId);
+      return;
     }
 
-    // Check for scheduling conflicts
-    if (await checkAndHandleConflicts()) return;
+    if (conflictDetected) {
+      // The conflict modal is now visible. Release the lock so the user can
+      // review the conflict without blocking future attempts.
+      // handleConflictProceed re-acquires the lock when the user proceeds.
+      isSubmittingRef.current = false;
+      registrationLocks.delete(eventId);
+      return;
+    }
 
-    // Proceed with registration if no conflicts
+    // Proceed with registration -- the lock is already held and will be
+    // released by proceedWithRegistration finally block.
     proceedWithRegistration();
   };
 
@@ -436,6 +462,19 @@ const EventRegistration = () => {
   };
 
   const handleConflictProceed = () => {
+    // Guard against double-clicks on the Proceed button and against a race
+    // with a new handleSubmit call that arrived while the modal was open.
+    if (isSubmittingRef.current) {
+      return;
+    }
+    if (registrationLocks.has(eventId)) {
+      return;
+    }
+    // Acquire both locks synchronously before delegating to
+    // proceedWithRegistration so that a second Proceed click cannot slip
+    // past the guards above before the async function begins.
+    isSubmittingRef.current = true;
+    registrationLocks.set(eventId, true);
     proceedWithRegistration();
   };
 
